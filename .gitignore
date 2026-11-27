@@ -1,0 +1,5 @@
+docs/
+decoded/
+encoded/
+embed_mod_v2.c
+*.exe
