@@ -1,38 +1,25 @@
 // decoder.c
-// Reads the exact compressed bitstream from encoded/<filename>,
-// decodes the vectors, and regenerates the original test stream into decoded/<filename>.
+// Standalone decoder: reads ONLY encoded/<filename>,
+// decodes the header, active dictionary, and vector stream,
+// and regenerates the original bitstream into decoded/<filename>.
 #define main encoder_main
 #include "encoder.c"
 #undef main
 
-void reconstructMasked(char *base, char *original, char *out)
+unsigned int readBits(FILE *fp, int width)
 {
-    int byteGroup, bit, differs;
-    for(byteGroup = 0; byteGroup < 4; byteGroup++)
+    unsigned int val = 0;
+    for(int i = 0; i < width; i++)
     {
-        differs = 0;
-        for(bit = 0; bit < 8; bit++)
-        {
-            if(original[byteGroup * 8 + bit] != base[byteGroup * 8 + bit])
-            {
-                differs = 1;
-                break;
-            }
-        }
-        for(bit = 0; bit < 8; bit++)  // reconstruct the output based on whether this byte group differs
-        {
-            if(differs)
-                out[byteGroup * 8 + bit] = original[byteGroup * 8 + bit];  
-            else
-                out[byteGroup * 8 + bit] = base[byteGroup * 8 + bit];  
-        }
+        int ch = fgetc(fp);
+        val = (val << 1) | (ch == '1' ? 1 : 0);
     }
-    out[32] = '\0';
+    return val;
 }
 
 int main(int argc, char *argv[])
 {
-    //const char *encodedPath = "encoded/adpcm_de.bits";
+    const char *encodedPath = "encoded/adpcm_de.bits";
     //const char *encodedPath = "encoded/adpcm_en.bits";
     //const char *encodedPath = "encoded/gsm_to.bits";
     //const char *encodedPath = "encoded/gsm_un.bits";
@@ -40,7 +27,7 @@ int main(int argc, char *argv[])
     //const char *encodedPath = "encoded/mpeg2enc.bits";
     //const char *encodedPath = "encoded/pegwit.bits";
     //const char *encodedPath = "encoded/cjpeg.bits";
-    const char *encodedPath = "encoded/djpeg.bits";
+    //const char *encodedPath = "encoded/djpeg.bits";
 
     if(argc > 1)
         encodedPath = argv[1];
@@ -70,126 +57,73 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    // Determine the source benchmark file
-    const char *srcFile = baseFilename;
-    FILE *srcFp = fopen(srcFile, "r");
-    if(!srcFp)
+    // 1. Read minimal header: 4-bit indexSize + indexSize-bit (updatedCount - 1)
+    int indexSize    = (int)readBits(inFp, 4);
+    int updatedCount = (indexSize == 0) ? 1 : (int)readBits(inFp, indexSize) + 1;
+
+    // 2. Read active dictionary table (updatedCount * 32 bits)
+    static char activeDict[DIC_ENTRY][33];
+    for(int i = 0; i < updatedCount; i++)
     {
-        perror("Error opening benchmark source file\n");
-        fclose(inFp);
-        fclose(outFp);
-        return 1;
+        for(int b = 0; b < 32; b++)
+            activeDict[i][b] = fgetc(inFp);
+        activeDict[i][32] = '\0';
     }
 
-    // Reconstruct stream mapping using encoder definitions
-    static Dictionary dic[DIC_ENTRY];
-    char pattern[33];
-    int count = 0, entryCount = 0, i, ch;
-    static char stream[25000][33];
-    int totalVectors = 0;
-
-    for(i = 0; i < DIC_ENTRY; i++)
-    {
-        dic[i].freequency = 0; 
-        dic[i].maskable = 0; 
-        dic[i].maskCount = 0;
-        dic[i].IsinDic = 0; 
-        dic[i].maskIndex = -1; 
-        dic[i].maskFirst = -1; 
-        dic[i].maskLast = -1;
-    }
-
-    while(1)
-    {
-        for(i = 0; i < 32; i++)
-        {
-            ch = fgetc(srcFp);
-            if(ch == EOF) break;
-            pattern[i] = ch; count++;
-        }
-        if(ch == EOF) break;
-        pattern[i] = '\0';
-        strcpy(stream[totalVectors++], pattern);
-
-        int pos = search(dic, pattern, entryCount);
-        if(pos == -1)
-        {
-            dic[entryCount].freequency++;
-            strcpy(dic[entryCount].str, pattern);
-            entryCount++;
-        }
-        else
-            dic[pos].freequency++;
-    }
-    fclose(srcFp);
-
-    int viableDicSize = 0;
-    sort(dic, entryCount);
-    for(i = 0; i < entryCount; i++)
-        if(dic[i].freequency > 1) viableDicSize++;
-
-    for(i = 0; i < viableDicSize; i++)
-        dic[i].IsinDic = 1;
-
-    maskabilityWithinDictionary(dic, viableDicSize);
-
-    int updatedCount = 0;
-    for(i = 0; i < entryCount; i++)
-        if(dic[i].IsinDic) updatedCount++;
-
-    int oldIndexBits = ceilLog2(viableDicSize);
-    int newIndexBits = ceilLog2(updatedCount);
-    int indexSize;
-    if(newIndexBits < oldIndexBits)
-        indexSize = newIndexBits;
-    else
-    {
-        for(i = 0; i < viableDicSize; i++) dic[i].IsinDic = 1;
-        indexSize = oldIndexBits;
-        updatedCount = viableDicSize;
-    }
-
-    maskability(dic, viableDicSize - 1, entryCount - 1);
-
-    int dummyDictSize = 32 * updatedCount, dummyCompSize = 0;
-    optimizeUnmasked(dic, entryCount, &updatedCount, &indexSize, &dummyDictSize, &dummyCompSize);
-
-    // Read and verify active dictionary bits from encoded file
-    char dictEntry[33];
-    dictEntry[32] = '\0';
-    for(i = 0; i < entryCount; i++)
-    {
-        if(dic[i].IsinDic)  // only read the dictionary entries that are marked as active
-        {
-            for(int b = 0; b < 32; b++) dictEntry[b] = fgetc(inFp);
-            if(strcmp(dictEntry, dic[i].str) != 0)                    
-                printf("Warning: Dictionary mismatch at %d\n", i); 
-        }
-    }
-
-    // Stream decoding: reconstruct each vector and output to decoded/<filename>
+    // 3. Decode vector stream sequentially until EOF
     char reconstructed[33];
     reconstructed[32] = '\0';
+    int totalVectors = 0;
+    int flag;
 
-    for(i = 0; i < totalVectors; i++)
+    while((flag = fgetc(inFp)) != EOF)
     {
-        int pos = search(dic, stream[i], entryCount);
-
-        if(dic[pos].IsinDic)
+        if(flag == '1')
         {
-            strcpy(reconstructed, dic[pos].str);
-        }
-        else if(dic[pos].maskable && maskedEncodingBits(dic[pos].maskCount, indexSize) < 33)
-        {
-            char *base = dic[dic[pos].maskIndex].str;
-            reconstructMasked(base, dic[pos].str, reconstructed);
+            // Raw 32-bit vector
+            for(int b = 0; b < 32; b++)
+                reconstructed[b] = fgetc(inFp);
         }
         else
         {
-            strcpy(reconstructed, dic[pos].str);
-        }
+            // Dictionary-referenced vector: read 2-bit maskCount
+            int maskCount = (int)readBits(inFp, 2);
+            if(maskCount == 0)
+            {
+                // Exact match: 0 + 00 + index
+                int idx = (int)readBits(inFp, indexSize);
+                strcpy(reconstructed, activeDict[idx]);
+            }
+            else if(maskCount == 1)
+            {
+                // 1-byte mask: 0 + 01 + 2-bit pos + 8-bit byte + index
+                int diffByte = (int)readBits(inFp, positionBits(1));
+                char newByte[8];
+                for(int b = 0; b < 8; b++) newByte[b] = fgetc(inFp);
+                int idx = (int)readBits(inFp, indexSize);
 
+                strcpy(reconstructed, activeDict[idx]);
+                for(int b = 0; b < 8; b++)
+                    reconstructed[diffByte * 8 + b] = newByte[b];
+            }
+            else
+            {
+                // 2-byte mask: 0 + 10 + 3-bit pairIdx + 16-bit bytes + index
+                int pairIdx = (int)readBits(inFp, positionBits(2));
+                int b1 = pairTable[pairIdx][0];
+                int b2 = pairTable[pairIdx][1];
+                char byte1[8], byte2[8];
+                for(int b = 0; b < 8; b++) byte1[b] = fgetc(inFp);
+                for(int b = 0; b < 8; b++) byte2[b] = fgetc(inFp);
+                int idx = (int)readBits(inFp, indexSize);
+
+                strcpy(reconstructed, activeDict[idx]);
+                for(int b = 0; b < 8; b++) reconstructed[b1 * 8 + b] = byte1[b];
+                for(int b = 0; b < 8; b++) reconstructed[b2 * 8 + b] = byte2[b];
+            }
+        }
         fputs(reconstructed, outFp);
+        totalVectors++;
     }
 
     fclose(inFp);

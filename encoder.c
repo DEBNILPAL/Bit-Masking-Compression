@@ -94,9 +94,12 @@ void maskabilityWithinDictionary(Dictionary dic[], int n)
     int i, j, k;
     int diffBytes, bestDiff, bestJ;
     int firstIndex, lastIndex;
+    static int usedAsBase[DIC_ENTRY];
+    for(i = 0; i < n; i++) usedAsBase[i] = 0;
 
     for(i = n - 1; i > 0; i--)
     {
+        if(usedAsBase[i]) continue;
         bestDiff = 5;
         bestJ    = -1;
 
@@ -131,6 +134,7 @@ void maskabilityWithinDictionary(Dictionary dic[], int n)
             dic[i].maskIndex = bestJ;
             dic[i].maskFirst = firstIndex;
             dic[i].maskLast  = lastIndex;
+            usedAsBase[bestJ] = 1;
         }
     }
 }
@@ -316,13 +320,13 @@ int main(int argc, char *argv[])
 
     //const char *filename = "adpcm_de.bits";
     //const char *filename = "adpcm_en.bits"; // DIC_ENTRY = 1000
-    //const char *filename = "gsm_to.bits";   // DIC_ENTRY = 4400
+    const char *filename = "gsm_to.bits";   // DIC_ENTRY = 4400
     //const char *filename = "gsm_un.bits";   // DIC_ENTRY = 4400
     //const char *filename = "mpeg2dec.bits"; // DIC_ENTRY = 5500
     //const char *filename = "mpeg2enc.bits"; // DIC_ENTRY = 7500
     //const char *filename = "pegwit.bits";   // DIC_ENTRY = 4000
     //const char *filename = "cjpeg.bits";    // DIC_ENTRY = 7000
-    const char *filename = "djpeg.bits";    // DIC_ENTRY = 8400
+    //const char *filename = "djpeg.bits";    // DIC_ENTRY = 8400
 
     if(argc > 1)
         filename = argv[1];
@@ -430,7 +434,9 @@ int main(int argc, char *argv[])
         {
             int encBits = maskedEncodingBits(dic[i].maskCount, indexSize);
             if(encBits < 33)
-                compressedSize += encBits;
+                compressedSize += encBits * dic[i].freequency;
+            else
+                compressedSize += 33 * dic[i].freequency;
         }
     }
 
@@ -440,15 +446,16 @@ int main(int argc, char *argv[])
     {
         if(!dic[i].IsinDic && dic[i].maskable == 0)
         {
-            compressedSize += 32 + 1;
+            compressedSize += 33 * dic[i].freequency;
         }
     }
 
-    printf("\n=========== Total Compressed Size: %d, Total (with Dict Size): %d, Actual Original Bits: %d, Compression ratio: %0.2f ==============\n",
-        compressedSize, compressedSize + dictionarySize, count,
-        (float)(compressedSize + dictionarySize) / count);
+    int headerBits = 4 + indexSize;
+    printf("\n=========== Total Compressed Size: %d, Total (with Dict %d + Header %d): %d, Actual Original Bits: %d, Compression ratio: %0.2f ==============\n",
+        compressedSize, dictionarySize, headerBits, compressedSize + dictionarySize + headerBits, count,
+        (float)(compressedSize + dictionarySize + headerBits) / count);
 
-    // Save the exact reported compressed bitstream into encoded/<filename>
+    // Save the exact compressed bitstream into encoded/<filename>
     make_dir("encoded");
     char outPath[256];
     const char *base = filename;
@@ -462,6 +469,12 @@ int main(int argc, char *argv[])
     if(!outFp) { perror("Error creating encoded file\n"); return 1; }
 
     int totalBitsWritten = 0;
+
+    // 0. Minimal Header: 4 bits for indexSize, indexSize bits for (updatedCount - 1)
+    writeBits(outFp, (unsigned int)indexSize, 4);
+    if(indexSize > 0)
+        writeBits(outFp, (unsigned int)(updatedCount - 1), indexSize);
+    totalBitsWritten += headerBits;
 
     // 1. Active Dictionary Table (32 * updatedCount bits)
     static int activeIdx[DIC_ENTRY];
@@ -478,87 +491,65 @@ int main(int argc, char *argv[])
             activeIdx[i] = -1;
     }
 
-    // 2. Exact match occurrences in stream
-    for(i = 0; i < entryCount; i++)
+    // 2. Encode vectors in original stream order
+    for(int v = 0; v < totalVectors; v++)
     {
-        if(dic[i].IsinDic)
+        int pos = search(dic, stream[v], entryCount);
+
+        if(dic[pos].IsinDic)
         {
-            int occ;
-            for(occ = 0; occ < dic[i].freequency; occ++)
-            {
-                fputc('0', outFp);
-                fputs("00", outFp);
-                writeBits(outFp, (unsigned int)activeIdx[i], indexSize);
-                totalBitsWritten += 1 + 2 + indexSize;
-            }
+            fputc('0', outFp);
+            fputs("00", outFp);
+            writeBits(outFp, (unsigned int)activeIdx[pos], indexSize);
+            totalBitsWritten += 1 + 2 + indexSize;
         }
-    }
-
-    // 3. Masked non-dictionary entries
-    for(i = 0; i < entryCount; i++)
-    {
-        if(!dic[i].IsinDic && dic[i].maskable)
+        else if(dic[pos].maskable && maskedEncodingBits(dic[pos].maskCount, indexSize) < 33)
         {
-            int encBits = maskedEncodingBits(dic[i].maskCount, indexSize);
-            if(encBits < 33)
+            int encBits = maskedEncodingBits(dic[pos].maskCount, indexSize);
+            fputc('0', outFp);
+            if(dic[pos].maskCount == 1) fputs("01", outFp);
+            else fputs("10", outFp);
+
+            char *baseStr = dic[dic[pos].maskIndex].str;
+            char *origStr = dic[pos].str;
+
+            if(dic[pos].maskCount == 1)
             {
-                fputc('0', outFp);
-                if(dic[i].maskCount == 1) fputs("01", outFp);
-                else fputs("10", outFp);
+                int b, diffByte = 0;
+                for(b = 0; b < 4; b++)
+                    if(strncmp(&origStr[b * 8], &baseStr[b * 8], 8) != 0) {
+                        diffByte = b; break;
+                    }
 
-                // differing bytes against maskIndex
-                char *baseStr = dic[dic[i].maskIndex].str;
-                char *origStr = dic[i].str;
-
-                if(dic[i].maskCount == 1)
-                {
-                    int b, diffByte = 0;
-                    for(b = 0; b < 4; b++)
-                        if(strncmp(&origStr[b * 8], &baseStr[b * 8], 8) != 0) { 
-                            diffByte = b; break; 
-                        }
-
-                    writeBits(outFp, (unsigned int)diffByte, positionBits(1));
-                    for(b = 0; b < 8; b++) fputc(origStr[diffByte * 8 + b], outFp);
-                    writeBits(outFp, (unsigned int)activeIdx[dic[i].maskIndex], indexSize);
-                }
-                else
-                {
-                    int b, diffs[2], dCount = 0;
-                    for(b = 0; b < 4; b++)
-                        if(strncmp(&origStr[b * 8], &baseStr[b * 8], 8) != 0)
-                            if(dCount < 2) diffs[dCount++] = b;
-
-                    int pairIdx = 0, p;
-                    for(p = 0; p < 6; p++)
-                        if(pairTable[p][0] == diffs[0] && pairTable[p][1] == diffs[1])
-                        { 
-                            pairIdx = p; break; 
-                        }
-
-                    writeBits(outFp, (unsigned int)pairIdx, positionBits(2));
-                    for(b = 0; b < 8; b++) fputc(origStr[diffs[0] * 8 + b], outFp);
-                    for(b = 0; b < 8; b++) fputc(origStr[diffs[1] * 8 + b], outFp);
-                    writeBits(outFp, (unsigned int)activeIdx[dic[i].maskIndex], indexSize);
-                }
-                totalBitsWritten += encBits;
+                writeBits(outFp, (unsigned int)diffByte, positionBits(1));
+                for(b = 0; b < 8; b++) fputc(origStr[diffByte * 8 + b], outFp);
+                writeBits(outFp, (unsigned int)activeIdx[dic[pos].maskIndex], indexSize);
             }
             else
             {
-                fputc('1', outFp);
-                fputs(dic[i].str, outFp);
-                totalBitsWritten += 33;
-            }
-        }
-    }
+                int b, diffs[2], dCount = 0;
+                for(b = 0; b < 4; b++)
+                    if(strncmp(&origStr[b * 8], &baseStr[b * 8], 8) != 0)
+                        if(dCount < 2) diffs[dCount++] = b;
 
-    // 4. Raw non-dictionary entries
-    for(i = 0; i < entryCount; i++)
-    {
-        if(!dic[i].IsinDic && dic[i].maskable == 0)
+                int pairIdx = 0, p;
+                for(p = 0; p < 6; p++)
+                    if(pairTable[p][0] == diffs[0] && pairTable[p][1] == diffs[1])
+                    {
+                        pairIdx = p; break;
+                    }
+
+                writeBits(outFp, (unsigned int)pairIdx, positionBits(2));
+                for(b = 0; b < 8; b++) fputc(origStr[diffs[0] * 8 + b], outFp);
+                for(b = 0; b < 8; b++) fputc(origStr[diffs[1] * 8 + b], outFp);
+                writeBits(outFp, (unsigned int)activeIdx[dic[pos].maskIndex], indexSize);
+            }
+            totalBitsWritten += encBits;
+        }
+        else
         {
             fputc('1', outFp);
-            fputs(dic[i].str, outFp);
+            fputs(dic[pos].str, outFp);
             totalBitsWritten += 33;
         }
     }

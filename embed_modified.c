@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
-#define DIC_ENTRY 8400
+#define DIC_ENTRY 8400     //20000
 
 typedef struct
 {
@@ -213,15 +213,25 @@ int main(int argc, char *argv[])
     }
     
     // 1. Open the file in read mode ("r")
-    //const char *filename = "adpcm_de.bits";
-    //const char *filename = "adpcm_en.bits";      // DIC_ENTRY = 1000
-    //const char *filename = "gsm_to.bits";        // DIC_ENTRY = 4400
-    //const char *filename = "gsm_un.bits";        // DIC_ENTRY = 4400
-    //const char *filename = "mpeg2dec.bits";      // DIC_ENTRY = 5500
-    //const char *filename = "mpeg2enc.bits";      // DIC_ENTRY = 7500
-    //const char *filename = "pegwit.bits";        // DIC_ENTRY = 4000
-    //const char *filename = "cjpeg.bits";         // DIC_ENTRY = 7000
-    const char *filename = "djpeg.bits";         // DIC_ENTRY = 8400
+    //const char *filename = "MIPS/adpcm_de.bits";
+    //const char *filename = "MIPS/adpcm_en.bits";      // DIC_ENTRY = 1000
+    //const char *filename = "MIPS/gsm_to.bits";        // DIC_ENTRY = 4400
+    //const char *filename = "MIPS/gsm_un.bits";        // DIC_ENTRY = 4400
+    //const char *filename = "MIPS/mpeg2dec.bits";      // DIC_ENTRY = 5500
+    //const char *filename = "MIPS/mpeg2enc.bits";      // DIC_ENTRY = 7500
+    //const char *filename = "MIPS/pegwit.bits";        // DIC_ENTRY = 4000
+    //const char *filename = "MIPS/cjpeg.bits";         // DIC_ENTRY = 7000
+    //const char *filename = "MIPS/djpeg.bits";         // DIC_ENTRY = 8400
+    
+    const char *filename = "SPARC/adpcm_de.bits";
+    //const char *filename = "SPARC/adpcm_en.bits";      // DIC_ENTRY = 1000
+    //const char *filename = "SPARC/gsm_to.bits";        // DIC_ENTRY = 4400
+    //const char *filename = "SPARC/gsm_un.bits";        // DIC_ENTRY = 4400
+    //const char *filename = "SPARC/mpeg2dec.bits";      // DIC_ENTRY = 5500
+    //const char *filename = "SPARC/mpeg2enc.bits";      // DIC_ENTRY = 7500
+    //const char *filename = "SPARC/pegwit.bits";        // DIC_ENTRY = 4000
+    //const char *filename = "SPARC/cjpeg.bits";         // DIC_ENTRY = 7000
+    //const char *filename = "SPARC/djpeg.bits";         // DIC_ENTRY = 8400
     
     if(argc > 1)
         filename = argv[1];
