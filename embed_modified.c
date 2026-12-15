@@ -377,12 +377,19 @@ int main(int argc, char *argv[])
     printf("\n=== Checking internal maskability of unmasked vectors ===\n");
     while(1)
     {
-        int bestCand = -1;
-        int maxGain = 0;
-        int nextIndexBits = ceilLog2(updatedCount + 1);
+        int bestCand = -1;     // store the index of the best candidate for adding to the dictionary
+        int maxGain = 0;       // it helps to track the highest net bit savings (>0) found in this round.
+        int nextIndexBits = ceilLog2(updatedCount + 1); // calculates what the dictionary index bit-width will become if 1 new entry in added
+        
+        /** 
+        Example: If updatedCount = 21, nextIndexBits = ceilLog2(22) = 5 (same as indexSize = 5).
+        If updatedCount = 32, nextIndexBits = ceilLog2(33) = 6 (grows by 1 bit!).
+        **/
 
-        for(i = 0; i < entryCount; i++)
+        for(i = 0; i < entryCount; i++)  //Iterates through all unique vectors i and filters to only unmasked vectors (IsinDic == 0 and maskable == 0).
         {
+            // jegulo dictionary te nai and maskable na , segulo send hobe (32bits+1bit)=33bits , we check that oi unmasked vectors dictionary te dhukiye masking kora jay kina jate total bits decrease hoy.
+            
             if(!dic[i].IsinDic && dic[i].maskable == 0)
             {
                 // Cost delta for adding dic[i] to dictionary
@@ -390,9 +397,28 @@ int main(int argc, char *argv[])
                 // After:  32 (dict table) + dic[i].freequency * (1 + 2 + nextIndexBits)
                 int selfCostBefore = dic[i].freequency * 33;
                 int selfCostAfter  = 32 + dic[i].freequency * (1 + 2 + nextIndexBits);
+                /*
+                1) 32: One-time cost to store dic[i].str (32 bits) in the dictionary table.
+                2) dic[i].freequency * (1 + 2 + nextIndexBits): Stream cost for each occurrence of dic[i]: 
+                        1 bit: flag '0' (compressed / dictionary-referenced) 
+                        2 bits: mask count "00" (exact match, 0 masks)
+                        nextIndexBits bits: its dictionary index
+                */
                 int gain = selfCostBefore - selfCostAfter;
+                /*
+                Numerical Example (freequency = 1, nextIndexBits = 5):
+                selfCostBefore = 1 * 33 = 33 bits
+                selfCostAfter = 32 + 1 * (1 + 2 + 5) = 40 bits
+                gain = 33 - 40 = -7 bits (costs 7 extra bits upfront, which must be recovered by masking other vectors).
+                */
 
                 // Penalty if indexSize grows (every existing dictionary/masked occurrence pays +1 bit)
+                /*
+                shob existing dictionary hit (dic[k].IsinDic) and every already-masked entry (dic[k].maskable)
+                akta dictionary index carry korche, now if 300 existing vectors are already using 5-bit indices
+                , so if ota 32->33 hoye gelo (dur to add a vector), then it triggers 300 existing vectors to pay +1 bit each, 
+                which is a penalty of 300 bits.
+                */
                 if(nextIndexBits > indexSize)
                 {
                     int penalty = 0;
@@ -405,6 +431,22 @@ int main(int argc, char *argv[])
                 }
 
                 // Check other unmasked vectors that could be masked using dic[i]
+                /*
+                main concept:
+                # Loops over every other unmasked vector j (j != i).
+                # Calls countDifferingBytes(dic[j].str, dic[i].str) to see if j differs from candidate i in 1 or 2 byte groups (diff > 0 && diff <= 2).
+                # Computes enc = maskedEncodingBits(diff, nextIndexBits) --
+                With nextIndexBits = 5: diff = 1 
+                → 1 + 2 + 2 + 8 + 5 = 18 bits; 
+                diff = 2 
+                → 1 + 2 + 3 + 16 + 5 = 27 bits.
+
+                # If enc < 33, masking j saves (33 - enc) bits per occurrence, which is added to gain.
+                Example (nextIndexBits = 5, freequency = 1):
+                       -- Candidate i starts at gain = -7.
+                       -- If i masks two 2-byte vectors (enc = 27 each): each saves 33 - 27 = 6 bits 
+                       → gain = -7 + 6 + 6 = +5 bits (profitable!).
+                */
                 for(int j = 0; j < entryCount; j++)
                 {
                     if(j != i && !dic[j].IsinDic && dic[j].maskable == 0)
@@ -436,7 +478,7 @@ int main(int argc, char *argv[])
             dic[bestCand].maskable = 0;
             updatedCount++;
 
-            // If indexSize grew, adjust compressedSize for existing entries
+            // If indexSize grew, adds +1 bit to compressedSize for every previously accounted dictionary/masked occurrence (k != bestCand), then updates indexSize.
             if(nextIndexBits > indexSize)
             {
                 for(int k = 0; k < entryCount; k++)
@@ -453,6 +495,11 @@ int main(int argc, char *argv[])
             printf("Profitable! Added unmasked entry %d to Dictionary (Net Gain: %d bits)\n", bestCand + 1, maxGain);
 
             // Mask all matching unmasked vectors using bestCand
+            /*
+            shob unmaksed entries j , jeta 'bestCand' diye mask kora jabe, segulo maskable = 1, maskCount = diff, maskIndex = bestCand, maskFirst/Last = first/last differing bit positions.
+
+            Because dic[bestCand].IsinDic is now 1 and each masked dic[j].maskable is now 1, none of them are reconsidered in the next while(1) round or in the final unmasked loop.
+            */
             for(int j = 0; j < entryCount; j++)
             {
                 if(j != bestCand && !dic[j].IsinDic && dic[j].maskable == 0)
@@ -490,6 +537,10 @@ int main(int argc, char *argv[])
         }
     }
 
+
+    /*
+    Any entry still having !dic[i].IsinDic && dic[i].maskable == 0 cannot be compressed profitably, so it is printed and charged 32 + 1 = 33 raw bits in compressedSize.
+    */
     printf("\n=== can not be masked ===\n");
     for(i = 0; i < entryCount; i++)
     {
