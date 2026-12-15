@@ -213,7 +213,7 @@ int main(int argc, char *argv[])
     }
     
     // 1. Open the file in read mode ("r")
-    //const char *filename = "MIPS/adpcm_de.bits";
+    const char *filename = "MIPS/adpcm_de.bits";
     //const char *filename = "MIPS/adpcm_en.bits";      // DIC_ENTRY = 1000
     //const char *filename = "MIPS/gsm_to.bits";        // DIC_ENTRY = 4400
     //const char *filename = "MIPS/gsm_un.bits";        // DIC_ENTRY = 4400
@@ -223,7 +223,7 @@ int main(int argc, char *argv[])
     //const char *filename = "MIPS/cjpeg.bits";         // DIC_ENTRY = 7000
     //const char *filename = "MIPS/djpeg.bits";         // DIC_ENTRY = 8400
     
-    const char *filename = "SPARC/adpcm_de.bits";
+    //const char *filename = "SPARC/adpcm_de.bits";
     //const char *filename = "SPARC/adpcm_en.bits";      // DIC_ENTRY = 1000
     //const char *filename = "SPARC/gsm_to.bits";        // DIC_ENTRY = 4400
     //const char *filename = "SPARC/gsm_un.bits";        // DIC_ENTRY = 4400

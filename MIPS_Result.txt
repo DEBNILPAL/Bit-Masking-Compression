@@ -1,0 +1,9 @@
+﻿adpcm_de.bits : Total Compressed Size: 6593, Total (with Dict Size 1024): 7617, Actual Original Bits: 10624, Compression ratio: 0.72
+adpcm_en.bits : Total Compressed Size: 6602, Total (with Dict Size 1024): 7626, Actual Original Bits: 10624, Compression ratio: 0.72
+cjpeg.bits : Total Compressed Size: 197160, Total (with Dict Size 1024): 198184, Actual Original Bits: 572800, Compression ratio: 0.35
+djpeg.bits : Total Compressed Size: 236720, Total (with Dict Size 1024): 237744, Actual Original Bits: 623488, Compression ratio: 0.38
+gsm_to.bits : Total Compressed Size: 121198, Total (with Dict Size 2048): 123246, Actual Original Bits: 255872, Compression ratio: 0.48
+gsm_un.bits : Total Compressed Size: 121121, Total (with Dict Size 2048): 123169, Actual Original Bits: 255872, Compression ratio: 0.48
+mpeg2dec.bits : Total Compressed Size: 149191, Total (with Dict Size 2048): 151239, Actual Original Bits: 374016, Compression ratio: 0.40
+mpeg2enc.bits : Total Compressed Size: 203919, Total (with Dict Size 2048): 205967, Actual Original Bits: 531840, Compression ratio: 0.39
+pegwit.bits : Total Compressed Size: 111142, Total (with Dict Size 1024): 112166, Actual Original Bits: 306048, Compression ratio: 0.37
